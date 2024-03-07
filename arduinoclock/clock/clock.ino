@@ -30,7 +30,7 @@
 
 #define TIME_24_HOUR true
 
-ThinkInk_290_Mono_M06 display(EPD_DC, EPD_RESET, EPD_CS, SRAM_CS, EPD_BUSY, EPD_SPI);
+ThinkInk_290_Mono_M06 eink(EPD_DC, EPD_RESET, EPD_CS, SRAM_CS, EPD_BUSY, EPD_SPI);
 RTC_DS3231 rtc;
 Adafruit_7segment clockDisplay = Adafruit_7segment();
 
@@ -39,10 +39,32 @@ int minutes = 0;
 int seconds = 0;
 bool colonState = true;
 
+DateTime prev_datetime;
+bool has_prev_datetime = false;
+
 
 unsigned int brightness = 0;
 const char daysOfTheWeek[7][12] = { "Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday" };
+const unsigned int cumm_start_days_in_month_normal_year[12] = {0,31,59,90,120,151,181,212,243,273,304,334};
+const unsigned int cumm_start_days_in_month_leap_year[12] = {0,31,60,91,121,152,182,213,244,274,305,335};
 
+
+const char* quotes[] = {
+  "I'd rather have a bottle in front of me than a frontal lobotomy  --Ben",
+  "Be excellent to each other. And, party on dudes. --Bill and Ted", 
+  "An eye for an eye will leave the whole world blind.  --Gandhi"};
+const size_t kNumQuotes = sizeof(quotes) / sizeof(&quotes[0]);
+
+unsigned int GetDayInYear(const DateTime& date_time) {
+  if (!date_time.isValid()) {
+    return 0;
+  }
+
+  if (date_time.year() % 4 == 0) {
+    return cumm_start_days_in_month_leap_year[date_time.month() - 1] + date_time.day();
+  }
+  return cumm_start_days_in_month_normal_year[date_time.month() - 1] + date_time.day();
+}
 
 void setup() {
   Serial.begin(115200);
@@ -50,15 +72,27 @@ void setup() {
     delay(10);
   }
 
-  Serial.println("Adafruit EPD full update test in red/black/white");
-  display.begin();
+  eink.begin();
   rtc.begin();
   clockDisplay.begin();
+
+  has_prev_datetime = false;
 }
 
 void loop() {
-  DateTime now = rtc.now();
+  const DateTime now = rtc.now();
+  
+  const char* quote = quotes[GetDayInYear(now) % kNumQuotes];
 
+  if (!has_prev_datetime) {
+    SetEinkDateTime(now, quote);
+    prev_datetime = now;
+    has_prev_datetime = true;
+  }
+
+  Serial.print("doy=");
+  Serial.print(GetDayInYear(now));
+  Serial.print(" ");
   Serial.print(now.year(), DEC);
   Serial.print('/');
   Serial.print(now.month(), DEC);
@@ -77,7 +111,7 @@ void loop() {
   hours = now.hour();
   minutes = now.minute();
   seconds = now.second();
-  // Show the time on the display by turning it into a numeric
+  // Show the time on the eink by turning it into a numeric
   // value, like 3:30 turns into 330, by multiplying the hour by
   // 100 and then adding the minutes.
   int displayValue = hours * 100 + minutes;
@@ -94,7 +128,7 @@ void loop() {
     }
   }
 
-  // Now print the time value to the display.
+  // Now print the time value to the eink.
   clockDisplay.print(displayValue, DEC);
 
   // Add zero padding when in 24 hour mode and it's midnight.
@@ -108,71 +142,63 @@ void loop() {
       clockDisplay.writeDigitNum(3, 0);
     }
   }
-  
+
   colonState = !colonState;
   clockDisplay.drawColon(colonState);
   clockDisplay.writeDisplay();
-  delay(1000);
 
+  if (now.day() != prev_datetime.day()) {
+    SetEinkDateTime(now, quote);
+  }
+  prev_datetime = now;
 
-
+  delay(500);
 
   /*
   Serial.println("Banner demo");
-  display.clearBuffer();
-  display.setTextSize(3);
-  display.setCursor((display.width() - 144) / 2, (display.height() - 24) / 2);
-  display.setTextColor(EPD_BLACK);
-  display.print("Tri");
-  display.setTextColor(EPD_RED);
-  display.print("Color");
-  display.display();
+  eink.clearBuffer();
+  eink.setTextSize(3);
+  eink.setCursor((eink.width() - 144) / 2, (eink.height() - 24) / 2);
+  eink.setTextColor(EPD_BLACK);
+  eink.print("Tri");
+  eink.setTextColor(EPD_RED);
+  eink.print("Color");
+  eink.eink();
 
   delay(15000);
 
   Serial.println("Color rectangle demo");
-  display.clearBuffer();
-  display.fillRect(display.width() / 3, 0, display.width() / 3,
-                   display.height(), EPD_BLACK);
-  display.fillRect((display.width() * 2) / 3, 0, display.width() / 3,
-                   display.height(), EPD_RED);
-  display.display();
-
-  delay(15000);
-
-  Serial.println("Text demo");
-  // large block of text
-  display.clearBuffer();
-  display.setTextSize(1);
-  testdrawtext(
-      "Lorem ipsum dolor sit amet, consectetur adipiscing elit. Curabitur "
-      "adipiscing ante sed nibh tincidunt feugiat. Maecenas enim massa, "
-      "fringilla sed malesuada et, malesuada sit amet turpis. Sed porttitor "
-      "neque ut ante pretium vitae malesuada nunc bibendum. Nullam aliquet "
-      "ultrices massa eu hendrerit. Ut sed nisi lorem. In vestibulum purus a "
-      "tortor imperdiet posuere. ",
-      EPD_BLACK);
-  display.display();
-
-  delay(15000);
-
-  display.clearBuffer();
-  for (int16_t i = 0; i < display.width(); i += 4) {
-    display.drawLine(0, 0, i, display.height() - 1, EPD_BLACK);
-  }
-
-  for (int16_t i = 0; i < display.height(); i += 4) {
-    display.drawLine(display.width() - 1, 0, 0, i, EPD_RED);
-  }
-  display.display();
-
-  delay(15000);
+  eink.clearBuffer();
+  eink.fillRect(eink.width() / 3, 0, eink.width() / 3,
+                   eink.height(), EPD_BLACK);
+  eink.fillRect((eink.width() * 2) / 3, 0, eink.width() / 3,
+                   eink.height(), EPD_RED);
+  eink.eink();
   */
 }
 
-void testdrawtext(const char *text, uint16_t color) {
-  display.setCursor(0, 0);
-  display.setTextColor(color);
-  display.setTextWrap(true);
-  display.print(text);
+void SetEinkDateTime(const DateTime& datetime, const char* quote_text) {
+  eink.clearBuffer();
+  char buf[256];
+  snprintf(buf, sizeof(buf), "    %04u-%u-%u %s", 
+    datetime.year(), 
+    datetime.month(), 
+    datetime.day(),
+    daysOfTheWeek[datetime.dayOfTheWeek()]);
+
+  eink.setCursor(0, 0);
+  eink.setTextSize(2);
+  eink.setTextColor(EPD_BLACK);
+  eink.print(buf);
+  const int line_y = 20;
+  eink.drawLine(0, line_y, eink.width(), line_y, EPD_BLACK);
+  eink.drawLine(0, line_y+1, eink.width(), line_y+1, EPD_BLACK);
+
+  eink.setTextWrap(true);
+  eink.set
+  eink.setCursor(0, line_y+5);
+  eink.setTextSize(2);
+  eink.print(quote_text);
+
+  eink.display();
 }
