@@ -30,6 +30,8 @@
 
 #define TIME_24_HOUR true
 
+#define NUM_CHARS_IN_QUOTE_LINE (48)
+
 ThinkInk_290_Mono_M06 eink(EPD_DC, EPD_RESET, EPD_CS, SRAM_CS, EPD_BUSY, EPD_SPI);
 RTC_DS3231 rtc;
 Adafruit_7segment clockDisplay = Adafruit_7segment();
@@ -50,6 +52,7 @@ const unsigned int cumm_start_days_in_month_leap_year[12] = {0,31,60,91,121,152,
 
 
 const char* quotes[] = {
+  "You can go to hell without moving an inch, just focus on what you lack. You can taste heaven without leaving earth, just rejoice in what you have.",
   "I'd rather have a bottle in front of me than a frontal lobotomy  --Ben",
   "Be excellent to each other. And, party on dudes. --Bill and Ted", 
   "An eye for an eye will leave the whole world blind.  --Gandhi"};
@@ -64,6 +67,50 @@ unsigned int GetDayInYear(const DateTime& date_time) {
     return cumm_start_days_in_month_leap_year[date_time.month() - 1] + date_time.day();
   }
   return cumm_start_days_in_month_normal_year[date_time.month() - 1] + date_time.day();
+}
+
+// Go through the characters until the last space in a line is found, then instead of a space
+// insert a line ending. 
+int FormatInLines(const char* str, char* buf, size_t buf_size, size_t num_chars_in_line) {
+  // Look for the last space that does not exceed num_chars_in_line
+  size_t last_space_pos = 0;
+  size_t pos = 0;
+  size_t line_begin = 0;
+
+  if (buf_size == 0) {
+    return -1;
+  }
+
+  while (true) {
+    if (pos >= buf_size) {
+      buf[pos-1] = 0;
+      return -2;
+    }
+
+    buf[pos] = str[pos];
+    
+    if (str[pos] == 0) {
+      return 0;
+    }
+
+    if (str[pos] == ' ') {
+      last_space_pos = pos;
+    }
+
+    const size_t pos_in_line = pos - line_begin;
+    if (pos_in_line > num_chars_in_line) {
+      // corner case, no space 
+      if (pos - last_space_pos < num_chars_in_line) {
+        buf[last_space_pos] = '\n';
+        line_begin = last_space_pos + 1;
+      }
+    }
+
+    ++pos;
+  }
+
+  return -3;
+
 }
 
 void setup() {
@@ -179,7 +226,7 @@ void loop() {
 
 void SetEinkDateTime(const DateTime& datetime, const char* quote_text) {
   eink.clearBuffer();
-  char buf[256];
+  char buf[512];
   snprintf(buf, sizeof(buf), "    %04u-%u-%u %s", 
     datetime.year(), 
     datetime.month(), 
@@ -195,10 +242,11 @@ void SetEinkDateTime(const DateTime& datetime, const char* quote_text) {
   eink.drawLine(0, line_y+1, eink.width(), line_y+1, EPD_BLACK);
 
   eink.setTextWrap(true);
-  eink.set
   eink.setCursor(0, line_y+5);
-  eink.setTextSize(2);
-  eink.print(quote_text);
+  eink.setTextSize(1);
+
+  Serial.print(FormatInLines(quote_text, buf, sizeof(buf), NUM_CHARS_IN_QUOTE_LINE));
+  eink.print(buf);
 
   eink.display();
 }
